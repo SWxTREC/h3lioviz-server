@@ -120,6 +120,13 @@ INITIAL_VISIBILITY = {
     "sat_fieldlines": False,
 }
 
+# The time stamp's lower left corner, as fractions of the view's width and
+# height. It sits above the bottom edge because the h3lioviz frontend can draw
+# two smaller lines under it on captured images.
+TIME_TEXT_POSITION = [0.01, 0.065]
+# The bottom edge of the orientation axes' area, as a fraction of the view's
+# height: above the time stamp
+AXES_BOTTOM = 0.1
 # The color bar's length, as a fraction of the view's height
 COLORBAR_LENGTH = 0.5
 # The color bar's left edge, as a fraction of the view's width from the left
@@ -487,6 +494,9 @@ class App(pv_protocols.ParaViewWebProtocol):
 
         # Time string
         disp = pvs.Show(self.time_string, self.view, "TextSourceRepresentation")
+        disp.WindowLocation = "Any Location"
+        disp.Position = TIME_TEXT_POSITION
+        self._raise_orientation_axes()
 
         # Logo watermark - fixed position in the corner
         def setup_logo(disp):
@@ -566,6 +576,30 @@ class App(pv_protocols.ParaViewWebProtocol):
 
         # restore active source
         pvs.SetActiveSource(None)
+
+    def _raise_orientation_axes(self) -> None:
+        """
+        Move the orientation axes (the small X, Y and Z arrows) up from the
+        bottom left corner, so that they are not drawn over the time stamp.
+        Called when the view is set up.
+        """
+        # The view's own render window (the session runs in this process)
+        window = self.view.SMProxy.GetClientSideObject().GetRenderWindow()
+        renderers = window.GetRenderers()
+        raised = 0
+        for i in range(renderers.GetNumberOfItems()):
+            renderer = renderers.GetItemAsObject(i)
+            left, bottom, right, top = renderer.GetViewport()
+            # ParaView gives the axes' renderer no name. It is the one in
+            # layer 1 that starts at the view's left edge and covers only
+            # part of the view.
+            if renderer.GetLayer() == 1 and left == 0 and right < 1:
+                height = top - bottom
+                renderer.SetViewport(left, AXES_BOTTOM, right, AXES_BOTTOM + height)
+                raised += 1
+        if raised != 1:
+            # Another ParaView version may lay its renderers out differently
+            print(f"Expected to raise 1 orientation axes renderer, raised {raised}")
 
     def _setup_satellites(self):
         """
@@ -1110,7 +1144,7 @@ class App(pv_protocols.ParaViewWebProtocol):
             # This is the same timestep, so we don't need to
             # update anything now
             return
-        self.time_string.Text = curr_time.strftime("%Y-%m-%d %H:00")
+        self.time_string.Text = curr_time.strftime("%Y-%m-%d %H:%MZ")
 
         for x in self.satellites:
             # Update the satellite positions based on the evolution data
