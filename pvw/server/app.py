@@ -127,6 +127,15 @@ TIME_TEXT_POSITION = [0.01, 0.065]
 # The bottom edge of the orientation axes' area, as a fraction of the view's
 # height: above the time stamp
 AXES_BOTTOM = 0.1
+# Text sizes as fractions of the view's height, so that the text takes the
+# same share of an image of any size. In a view 770 pixels high they give the
+# sizes in pixels that were fixed before: 18 for the time stamp, 16 for the
+# color bar and 14 for the satellites' labels.
+TIME_TEXT_SIZE = 0.0235
+# The size of the color bar's title and labels, and the bar's thickness
+COLORBAR_SIZE = 0.021
+# The size of the satellites' labels
+SATELLITE_LABEL_SIZE = 0.0182
 # The color bar's length, as a fraction of the view's height
 COLORBAR_LENGTH = 0.5
 # The color bar's left edge, as a fraction of the view's width from the left
@@ -167,6 +176,10 @@ class App(pv_protocols.ParaViewWebProtocol):
         # Get the initial 'Render View'
         self.view = pvs.GetActiveView()
         self.view.ViewSize = [600, 600]
+        # The view height [pixels] that the text is sized for (see size_text)
+        self._text_view_height = self.view.ViewSize[1]
+        # The time stamp's display, once a run is loaded (see _setup_views)
+        self._time_display = None
         # Keep the blue-grey background ParaView 5.10 drew by default. Newer
         # versions default to a warm grey palette, so set it explicitly.
         self.view.UseColorPaletteForBackground = 0
@@ -432,6 +445,8 @@ class App(pv_protocols.ParaViewWebProtocol):
             Every pipeline object of the current model
         """
         pvs.GetAnimationScene().TimeKeeper.RemoveObserver(self._time_observer)
+        # The time stamp's display is deleted with the pipeline
+        self._time_display = None
         # Hide the current scalar bar: color maps are not pipeline objects and
         # outlive it, so a bar for a variable the new model lacks would stay
         if self._current_lut is not None:
@@ -496,6 +511,8 @@ class App(pv_protocols.ParaViewWebProtocol):
         disp = pvs.Show(self.time_string, self.view, "TextSourceRepresentation")
         disp.WindowLocation = "Any Location"
         disp.Position = TIME_TEXT_POSITION
+        disp.FontSize = self._font_size(TIME_TEXT_SIZE)
+        self._time_display = disp
         self._raise_orientation_axes()
 
         # Logo watermark - fixed position in the corner
@@ -577,6 +594,40 @@ class App(pv_protocols.ParaViewWebProtocol):
         # restore active source
         pvs.SetActiveSource(None)
 
+    def _font_size(self, fraction: float) -> int:
+        """Return a text size [pixels] that is the given fraction of the
+        height of the view the text is sized for."""
+        return max(1, round(fraction * self._text_view_height))
+
+    def _size_colorbar(self, cbar: servermanager.Proxy) -> None:
+        """Set the size of a color bar's text and its thickness for the
+        height of the view. cbar is a ParaView scalar bar proxy."""
+        size = self._font_size(COLORBAR_SIZE)
+        cbar.TitleFontSize = size
+        cbar.LabelFontSize = size
+        cbar.ScalarBarThickness = size
+
+    def size_text(self, view_height: int) -> None:
+        """Size the time stamp, the color bar and the satellites' labels for
+        a view of the given height [pixels]. app_server.py calls it before
+        each image is rendered, because the client can ask for an image of
+        any size."""
+        if view_height == self._text_view_height:
+            return
+        self._text_view_height = view_height
+        # Images are also asked for before a run is loaded, when there is no
+        # time stamp, color bar or satellite yet. Each gets its size when it
+        # is set up (_setup_views, change_color_variable, _setup_satellites).
+        if self._time_display is not None:
+            self._time_display.FontSize = self._font_size(TIME_TEXT_SIZE)
+        if self._current_lut is not None:
+            self._size_colorbar(pvs.GetScalarBar(self._current_lut, self.view))
+        if hasattr(self, "satellites"):
+            label_size = self._font_size(SATELLITE_LABEL_SIZE)
+            # The Earth's label is never shown, so only the satellites'
+            for sat in self.satellites.values():
+                sat.set_label_size(label_size)
+
     def _raise_orientation_axes(self) -> None:
         """
         Move the orientation axes (the small X, Y and Z arrows) up from the
@@ -635,6 +686,7 @@ class App(pv_protocols.ParaViewWebProtocol):
                 self.satellites[name].change_satellite_data(model_satellite)
                 continue
             sat = satellite.Satellite(model_satellite, view=self.view)
+            sat.set_label_size(self._font_size(SATELLITE_LABEL_SIZE))
             # Add the fieldline to the satellite
             sat.add_fieldline(self.bvec)
             if self._satellites_visible:
@@ -777,6 +829,7 @@ class App(pv_protocols.ParaViewWebProtocol):
         cbar.WindowLocation = "Any Location"
         cbar.ScalarBarLength = COLORBAR_LENGTH
         cbar.Position = [COLORBAR_LEFT, (1 - COLORBAR_LENGTH) / 2]
+        self._size_colorbar(cbar)
         cbar.TextPosition = "Ticks left/bottom, annotations right/top"
         cbar.Title = label
         cbar.ComponentTitle = ""

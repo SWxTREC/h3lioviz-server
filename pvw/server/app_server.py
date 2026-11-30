@@ -26,7 +26,24 @@ class _ImageDelivery(pv_protocols.ParaViewWebPublishImageDelivery):
     ever happens, and an image that takes longer than one delay to encode is
     not sent until something renders again. Here each retry is rescheduled
     until its time has come.
+
+    It also sizes the app's text (the time stamp, the color bar and the
+    satellites' labels) for each image before the image is rendered.
     """
+
+    # The h3lioviz App, set by _AppServer.initialize once the app exists
+    app = None
+
+    def stillRender(self, options):
+        # The client can ask for an image larger than its view (the h3lioviz
+        # frontend can while it captures images), and the text has to keep
+        # its share of the image. size is [width, height] in pixels. ParaView
+        # keeps the view's size when a side is 10 pixels or less (a hidden
+        # view asks for 0 by 0), so the text keeps its size then too.
+        size = options.get("size")
+        if size and size[0] > 10 and size[1] > 10:
+            self.app.size_text(int(size[1]))
+        return super().stillRender(options)
 
     def renderStaleImage(self, vId, staleCount=0):
         if self.staleHandlerCount.get(vId, 0) <= 0:
@@ -157,6 +174,7 @@ class _AppServer(pv_wslink.PVServerProtocol):
 
         # The directory containing the NetCDF file with the data
         self.app = App(self.data_dir)
+        image_delivery.app = self.app
         # Register the Paraview protocols for dispatching methods
         self.registerVtkWebProtocol(self.app)
 
