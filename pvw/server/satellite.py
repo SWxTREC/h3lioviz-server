@@ -57,6 +57,8 @@ class Satellite:
         )
         self.label = pvs.Text()
         self.label.Text = SATELLITE_NAMES[name] if name in SATELLITE_NAMES else name
+        # The label's text size [pixels] (see set_label_size)
+        self.label_size = 14
         # The displays are created when the satellite is first shown
         self.sat_display = LazyDisplay(
             self.sat, self.view, setup=self._setup_sat_display
@@ -77,11 +79,20 @@ class Satellite:
 
     def _setup_label_display(self, disp):
         disp.TextPropMode = "Billboard 3D Text"
-        disp.FontSize = 14
+        disp.FontSize = self.label_size
         disp.WindowLocation = "Any Location"
         # Offset the center by the width to give some separation
         disp.BillboardPosition = [x + self.size for x in self.sat.Center]
         disp.Color = [0, 0, 0]  # Black text
+
+    def set_label_size(self, size: int) -> None:
+        """Set the label's text size [pixels]. The app calls it when it
+        creates the satellite and when the height of the image changes, so
+        that the label keeps its share of the image."""
+        self.label_size = size
+        # A label that has not been shown yet gets the size when it is created
+        if self.label_display.created:
+            self.label_display.display.FontSize = size
 
     def change_satellite_data(self, model_satellite):
         """Change the underlying satellite data file
