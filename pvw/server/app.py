@@ -1144,6 +1144,8 @@ class App(pv_protocols.ParaViewWebProtocol):
             # This is the same timestep, so we don't need to
             # update anything now
             return
+        # SWPC's product standards ask for the time in this form, with the
+        # step's own minutes and a Z because the time is UTC.
         self.time_string.Text = curr_time.strftime("%Y-%m-%d %H:%MZ")
 
         for x in self.satellites:
