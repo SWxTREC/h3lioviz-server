@@ -142,6 +142,9 @@ COLORBAR_LENGTH = 0.5
 COLORBAR_LEFT = 0.96
 
 pvs.ImportPresets("/pvw/server/assets/cmap-WSA-Enlil.json")
+# Adds the filter in periodic_point_data.py to paraview.simple, as
+# pvs.LongitudeWrappedCellDatatoPointData.
+pvs.LoadPlugin("/pvw/server/periodic_point_data.py", remote=False)
 
 
 def _finite_number(value):
@@ -319,11 +322,26 @@ class App(pv_protocols.ParaViewWebProtocol):
     def _init_filters(self):
         """Initialize all of the paraview filters"""
         # Force all cell data to point data in the volume
-        self.data = pvs.CellDatatoPointData(
-            registrationName=f"3D-CellDatatoPointData", Input=self.model.data
-        )
-        self.data.ProcessAllArrays = 1
-        self.data.PassCellData = 1
+        if isinstance(self.model, models.Enlil):
+            # Enlil's grid is joined across longitude 0/360 (see
+            # periodic_point_data.py), and its slices cut this point data.
+            # Slices that cut the cell data show a line at 0/360 and where a
+            # tilted plane crosses a boundary between latitude cells.
+            self.data = pvs.LongitudeWrappedCellDatatoPointData(
+                registrationName=f"3D-CellDatatoPointData", Input=self.model.data
+            )
+            to_slice = self.data
+            as_cut = True
+        else:
+            self.data = pvs.CellDatatoPointData(
+                registrationName=f"3D-CellDatatoPointData", Input=self.model.data
+            )
+            self.data.ProcessAllArrays = 1
+            self.data.PassCellData = 1
+            # Euhforia's slices cut its model data and convert the cell data
+            # to point data on each slice
+            to_slice = self.model.data
+            as_cut = False
 
         self.bvec = pvs.Calculator(registrationName="3D-Bvec", Input=self.data)
         self.bvec.AttributeType = "Point Data"
@@ -381,13 +399,13 @@ class App(pv_protocols.ParaViewWebProtocol):
 
         # Create the slices
         self.lon_slice = slice.Slice(
-            self.model.data, slice_type="Plane", normal=(0, 0, 1), name="Longitude"
+            to_slice, as_cut,slice_type="Plane", normal=(0, 0, 1), name="Longitude"
         )
         self.lat_slice = slice.Slice(
-            self.model.data, slice_type="Plane", normal=(0, 1, 0), name="Latitude"
+            to_slice, as_cut,slice_type="Plane", normal=(0, 1, 0), name="Latitude"
         )
         self.radial_slice = slice.Slice(
-            self.model.data, slice_type="Sphere", radius=1, name="Radial"
+            to_slice, as_cut,slice_type="Sphere", radius=1, name="Radial"
         )
 
         # Dictionary mapping of string names to the object

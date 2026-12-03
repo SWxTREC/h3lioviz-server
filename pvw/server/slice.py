@@ -9,8 +9,12 @@ class Slice:
 
     Parameters
     ----------
-    celldata : Cell Data
+    data : paraview source
         The full 3D Paraview dataset
+    as_cut : bool
+        True to color the slice by the point data it cuts from *data*
+        (Enlil's, joined across longitude 0/360). False to convert the
+        slice's cell data to point data on the slice (Euhforia).
     slice_type : str
         The type of slice ("Plane", "Sphere")
     normal : 3-tuple
@@ -23,19 +27,20 @@ class Slice:
 
     def __init__(
         self,
-        celldata,
+        data,
+        as_cut,
         slice_type="Plane",
         normal=(0, 0, 1),
         radius=1,
         name="",
         view=None,
     ):
-        self.celldata = celldata
+        self.data = data
         self.name = name
         self.view = view
         # Create the Paraview Slice
         self.slice_data = pvs.Slice(
-            registrationName=f"{name}-Slice", Input=self.celldata
+            registrationName=f"{name}-Slice", Input=self.data
         )
         self.slice_data.SliceType = slice_type
         self.slice_data.HyperTreeGridSlicer = "Plane"
@@ -48,11 +53,15 @@ class Slice:
             self.slice_data.SliceType.Radius = radius
         else:
             raise ValueError("Can only use a Plane or Sphere slice type")
-        # Now make point data on that slice
-        self.slice = pvs.CellDatatoPointData(
-            registrationName=f"{name}-Slice-CellDatatoPointData", Input=self.slice_data
-        )
-        self.slice.ProcessAllArrays = 1
+        if as_cut:
+            self.slice = self.slice_data
+        else:
+            # Now make point data on that slice
+            self.slice = pvs.CellDatatoPointData(
+                registrationName=f"{name}-Slice-CellDatatoPointData",
+                Input=self.slice_data,
+            )
+            self.slice.ProcessAllArrays = 1
 
         # Set up the display, created when the slice is first shown
         self._variable = "Bz"
@@ -70,7 +79,7 @@ class Slice:
         # Set up additional filters for streamlines
         # 1. Ellipse source (Circle at 0.2 AU) in the proper plane
         # 2. Calculator filter for creating the vector components
-        # 3. CellData -> PointData filter on the plane
+        # 3. Point data on the plane (the slice's own, or from its cell data)
         # 4. StreamTracer with custom source from (1)
         # 5. Tubes for better display of (4)
         # 6. Arrows to indicate direction of the arrows
