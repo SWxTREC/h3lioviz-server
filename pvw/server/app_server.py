@@ -28,7 +28,8 @@ class _ImageDelivery(pv_protocols.ParaViewWebPublishImageDelivery):
     until its time has come.
 
     It also sizes the app's text (the time stamp, the color bar and the
-    satellites' labels) for each image before the image is rendered.
+    satellites' labels) for each image before the image is rendered, and
+    renders each time step once instead of twice (see stillRender).
     """
 
     # The h3lioviz App, set by _AppServer.initialize once the app exists
@@ -43,6 +44,13 @@ class _ImageDelivery(pv_protocols.ParaViewWebPublishImageDelivery):
         size = options.get("size")
         if size and size[0] > 10 and size[1] > 10:
             self.app.size_text(int(size[1]))
+        # A change of time step sets the view's new time without applying it
+        # to the view. ParaView applies it only after it has rendered the
+        # image, which marks the view as changed, so the next request for an
+        # image (the retry for a stale image) renders the same time step a
+        # second time. Applying it here leaves nothing to apply after the
+        # render, and each time step is rendered once.
+        self.getView(str(options["view"])).SMProxy.UpdateVTKObjects()
         return super().stillRender(options)
 
     def renderStaleImage(self, vId, staleCount=0):
