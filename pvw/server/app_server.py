@@ -161,10 +161,16 @@ class _AppServer(pv_wslink.PVServerProtocol):
         self.registerVtkWebProtocol(pv_protocols.ParaViewWebTimeHandler())
         image_delivery = _ImageDelivery(decode=False)
         # Ask for a stale image again after 0.02 s rather than ParaView's
-        # 0.1 s, so it reaches the client sooner. With the retries fixed, an
-        # image that takes longer to encode is still sent: the retries wait
-        # 0.02, 0.04, ... 0.2 s, 1.1 s in all.
+        # 0.1 s, so it reaches the client sooner. With the retries fixed,
+        # images that take longer to encode are still sent.
         image_delivery.deltaStaleTimeBeforeRender = 0.02
+        # Retry up to 30 times rather than ParaView's 10. Retry n waits
+        # n * 0.02 s, so the 30th waits 0.6 s and all 30 together wait 9.3 s;
+        # 10 retries together wait 1.1 s.
+        # The frontend can ask for images of 1920 by 1080 pixels or more
+        # while it captures and wait for each one, and such an image can take
+        # longer than 1.1 s to encode on a busy server.
+        image_delivery.staleCountLimit = 30
         self.registerVtkWebProtocol(image_delivery)
         self.updateSecret(_AppServer.authKey)
 
