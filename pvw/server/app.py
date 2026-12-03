@@ -120,6 +120,11 @@ INITIAL_VISIBILITY = {
     "sat_fieldlines": False,
 }
 
+# The color bar's length, as a fraction of the view's height
+COLORBAR_LENGTH = 0.5
+# The color bar's left edge, as a fraction of the view's width from the left
+COLORBAR_LEFT = 0.96
+
 pvs.ImportPresets("/pvw/server/assets/cmap-WSA-Enlil.json")
 
 
@@ -729,7 +734,15 @@ class App(pv_protocols.ParaViewWebProtocol):
         # variable's color map, so it is set whether or not those displays exist.
         cbar = pvs.GetScalarBar(pvs.GetColorTransferFunction(variable), self.view)
         cbar.AutoOrient = 0
-        cbar.Orientation = "Horizontal"
+        cbar.Orientation = "Vertical"
+        # Position (the bar's lower left corner) and ScalarBarLength are
+        # fractions of the view's size, so the bar stays centered along the
+        # right side when the view is resized. ParaView uses Position only
+        # when WindowLocation is "Any Location"; its other values pin the bar
+        # to a corner of the view or to the middle of its top or bottom edge.
+        cbar.WindowLocation = "Any Location"
+        cbar.ScalarBarLength = COLORBAR_LENGTH
+        cbar.Position = [COLORBAR_LEFT, (1 - COLORBAR_LENGTH) / 2]
         cbar.TextPosition = "Ticks left/bottom, annotations right/top"
         cbar.Title = label
         cbar.ComponentTitle = ""
