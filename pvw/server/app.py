@@ -735,9 +735,11 @@ class App(pv_protocols.ParaViewWebProtocol):
         cbar = pvs.GetScalarBar(pvs.GetColorTransferFunction(variable), self.view)
         cbar.AutoOrient = 0
         cbar.Orientation = "Vertical"
-        # Centered along the right side of the view: Position is the bar's
-        # lower left corner and the length is a fraction of the view's height.
-        # "Any Location" lets Position place the bar and keeps it draggable.
+        # Position (the bar's lower left corner) and ScalarBarLength are
+        # fractions of the view's size, so the bar stays centered along the
+        # right side when the view is resized. ParaView uses Position only
+        # when WindowLocation is "Any Location"; its other values pin the bar
+        # to a corner of the view or to the middle of its top or bottom edge.
         cbar.WindowLocation = "Any Location"
         cbar.ScalarBarLength = COLORBAR_LENGTH
         cbar.Position = [COLORBAR_LEFT, (1 - COLORBAR_LENGTH) / 2]
