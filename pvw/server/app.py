@@ -336,9 +336,9 @@ class App(pv_protocols.ParaViewWebProtocol):
             to_slice = self.data
             convert_on_slice = False
         else:
-            # Euhforia keeps main's conversions, in 3D and on each slice, so
-            # its views do not change: the filter above has been tested only
-            # on Enlil runs
+            # Euhforia uses ParaView's Cell Data to Point Data, in 3D and
+            # again on each slice: the filter above has been tested only on
+            # Enlil runs
             self.data = pvs.CellDatatoPointData(
                 registrationName="3D-CellDatatoPointData", Input=self.model.data
             )

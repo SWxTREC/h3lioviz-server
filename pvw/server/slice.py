@@ -24,7 +24,8 @@ class Slice:
         The radius of the sphere (only used for "Sphere" slice_type)
     name : str
         The slice's name, which starts the names of the ParaView sources
-        it makes
+        it makes. For "Longitude" the circle the streamlines start from
+        takes its major radius along x instead of z.
     """
 
     def __init__(
