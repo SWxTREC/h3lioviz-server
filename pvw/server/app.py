@@ -142,9 +142,9 @@ COLORBAR_LENGTH = 0.5
 COLORBAR_LEFT = 0.96
 
 pvs.ImportPresets("/pvw/server/assets/cmap-WSA-Enlil.json")
-# Adds the filter in periodic_point_data.py to paraview.simple, as
+# Adds the filter in longitude_wrapped_point_data.py to paraview.simple, as
 # pvs.LongitudeWrappedCellDataToPointData.
-pvs.LoadPlugin("/pvw/server/periodic_point_data.py", remote=False)
+pvs.LoadPlugin("/pvw/server/longitude_wrapped_point_data.py", remote=False)
 
 
 def _finite_number(value):
@@ -324,26 +324,28 @@ class App(pv_protocols.ParaViewWebProtocol):
         # Force all cell data to point data in the volume
         if isinstance(self.model, models.Enlil):
             # Enlil's point data is joined across longitude 0/360 when its
-            # grid passes the filter's check (see periodic_point_data.py), so
-            # the slices, contours, CME and threshold built on it show no
-            # line at 0/360. The slices cut this point data instead of
-            # converting their own cell data, which also removes the lines
-            # where a tilted plane crosses a boundary between latitude cells.
+            # grid passes the filter's check (see
+            # longitude_wrapped_point_data.py), so the slices, contours, CME,
+            # threshold and field lines built on it show no line at 0/360.
+            # The slices cut this point data instead of converting their own
+            # cell data, which also removes the lines where a tilted plane
+            # crosses a boundary between latitude cells.
             self.data = pvs.LongitudeWrappedCellDataToPointData(
                 registrationName="3D-CellDatatoPointData", Input=self.model.data
             )
             to_slice = self.data
             convert_on_slice = False
         else:
-            # Euhforia keeps ParaView's conversion: the filter above has
-            # been tested only on Enlil runs
+            # Euhforia keeps main's conversions, in 3D and on each slice, so
+            # its views do not change: the filter above has been tested only
+            # on Enlil runs
             self.data = pvs.CellDatatoPointData(
                 registrationName="3D-CellDatatoPointData", Input=self.model.data
             )
             self.data.ProcessAllArrays = 1
             self.data.PassCellData = 1
-            # Euhforia's slices cut its model data and convert the cell data
-            # to point data on each slice
+            # Its slices cut the model's cell data and convert it to point
+            # data on each slice.
             to_slice = self.model.data
             convert_on_slice = True
 

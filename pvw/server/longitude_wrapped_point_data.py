@@ -37,10 +37,11 @@ from vtkmodules.vtkFiltersCore import vtkCellDataToPointData
 
 # How far apart the first and last planes of points in longitude may be and
 # still be taken as the same place, as an angle seen from the Sun [degrees].
-# The run files store longitude as 32 bit floats, so the reader puts the last
-# plane at 359.99997 degrees, 3e-5 degrees short of the first. 0.01 degrees
-# allows over 300 times that, and is 1/400 of the 4 degree longitude spacing
-# of the runs h3lioviz serves.
+# The run files store the cells' center longitudes as 32 bit floats, and the
+# reader works out the planes of points from them, so on the runs h3lioviz
+# serves the first plane is at 5e-8 degrees and the last at 359.99997, 3e-5
+# degrees short of a full turn. 0.01 degrees allows over 300 times that, and
+# is 1/400 of those runs' 4 degree longitude spacing.
 TOLERANCE_DEG = 0.01
 
 
@@ -59,12 +60,14 @@ class LongitudeWrappedCellDataToPointData(VTKPythonAlgorithmBase):
     On the first and last planes of points in longitude, the cells around it
     are those on both sides of 0/360. The output keeps the input's points
     and cell arrays. Unlike ParaView's filter, it does not copy a cell
-    array's information (such as units) to the point array or mark any point
-    array as active; Enlil's reader sets neither.
+    array's information keys (such as units) to the point array, which
+    Enlil's reader does not set, or mark any point array as active.
 
-    The input must be a grid as Enlil's reader gives it (see
-    _why_not_wrappable). For any other grid the filter prints a warning and
-    gives what ParaView's Cell Data to Point Data gives.
+    The input must be a structured grid as Enlil's reader gives it (see
+    _why_not_wrappable). For any other structured grid the filter prints a
+    warning and gives what ParaView's Cell Data to Point Data gives. ParaView
+    refuses an input that is not a structured grid, and the filter then
+    gives no output.
     """
 
     def __init__(self) -> None:
@@ -128,7 +131,8 @@ class LongitudeWrappedCellDataToPointData(VTKPythonAlgorithmBase):
 def _wrapped_cell_means(cells: np.ndarray) -> np.ndarray:
     """
     Return the point values of a grid of cell values: each point's value is
-    the mean of the 8 cells around it, with the first axis joined end to end.
+    the mean of the cells around it, with the first axis joined end to end.
+    Inside the grid that is 8 cells; on its latitude and radius edges, fewer.
 
     Parameters
     ----------

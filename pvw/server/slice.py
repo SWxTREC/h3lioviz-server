@@ -23,7 +23,8 @@ class Slice:
     radius : Number
         The radius of the sphere (only used for "Sphere" slice_type)
     name : str
-        S
+        The slice's name, which starts the names of the ParaView sources
+        it makes
     """
 
     def __init__(
