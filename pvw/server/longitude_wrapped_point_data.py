@@ -167,15 +167,20 @@ def _why_not_wrappable(data: vtkStructuredGrid) -> str | None:
     -------
     str or None
         Why the grid cannot be joined across longitude 0/360, or None if it
-        can: it is 3D with no blanked or ghost cells, every cell array is a
-        floating point array with one component (all that Enlil's reader
-        gives), and the first and last planes of points along its last
-        (slowest) axis are at the same place. On a spherical grid those
-        planes are apart when that axis is not longitude, or does not go all
-        the way around the Sun.
+        can: it is 3D with no blanked points and no cell ghost array, every
+        cell array is a floating point array with one component (all that
+        Enlil's reader gives), and the first and last planes of points along
+        its last (slowest) axis are at the same place. On a spherical grid
+        those planes are apart when that axis is not longitude, or does not
+        go all the way around the Sun.
     """
-    if data.HasAnyBlankPoints() or data.HasAnyBlankCells() or data.HasAnyGhostCells():
-        return "the grid has blanked points, blanked cells or ghost cells"
+    # The cell ghost array marks blanked cells as well as ghost cells, so a
+    # grid with blanked cells has one. A grid with one is refused even when
+    # it marks no cell: the array check below would refuse it too, as it is
+    # not a floating point array, but would report it as a data array of the
+    # wrong type.
+    if data.HasAnyBlankPoints() or data.GetCellGhostArray() is not None:
+        return "the grid has blanked points or a cell ghost array"
     dims = [0, 0, 0]
     data.GetDimensions(dims)
     if min(dims) < 2 or data.GetNumberOfPoints() != dims[0] * dims[1] * dims[2]:

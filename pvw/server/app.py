@@ -344,8 +344,6 @@ class App(pv_protocols.ParaViewWebProtocol):
             )
             self.data.ProcessAllArrays = 1
             self.data.PassCellData = 1
-            # Its slices cut the model's cell data and convert it to point
-            # data on each slice.
             to_slice = self.model.data
             convert_on_slice = True
 

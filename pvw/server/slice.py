@@ -42,9 +42,7 @@ class Slice:
         self.name = name
         self.view = view
         # Create the Paraview Slice
-        self.slice_data = pvs.Slice(
-            registrationName=f"{name}-Slice", Input=self.data
-        )
+        self.slice_data = pvs.Slice(registrationName=f"{name}-Slice", Input=self.data)
         self.slice_data.SliceType = slice_type
         self.slice_data.HyperTreeGridSlicer = "Plane"
         self.slice_data.SliceOffsetValues = [0.0]
