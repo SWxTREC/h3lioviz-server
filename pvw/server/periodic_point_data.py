@@ -13,7 +13,8 @@ on both sides, so the colors meet. Everywhere else its values are
 ParaView's, to within rounding.
 
 app.py loads this file as a ParaView plugin (pvs.LoadPlugin), which adds
-the filter to paraview.simple as LongitudeWrappedCellDatatoPointData.
+the filter to paraview.simple under its label with the spaces taken out:
+LongitudeWrappedCellDataToPointData, the class's own name.
 """
 
 import numpy as np
@@ -43,7 +44,7 @@ from vtkmodules.vtkFiltersCore import vtkCellDataToPointData
 TOLERANCE_DEG = 0.01
 
 
-@smproxy.filter(label="Longitude Wrapped Cell Data to Point Data")
+@smproxy.filter(label="Longitude Wrapped Cell Data To Point Data")
 @smproperty.input(name="Input", port_index=0)
 @smdomain.datatype(dataTypes=["vtkStructuredGrid"], composite_data_supported=False)
 class LongitudeWrappedCellDataToPointData(VTKPythonAlgorithmBase):

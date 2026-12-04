@@ -143,7 +143,7 @@ COLORBAR_LEFT = 0.96
 
 pvs.ImportPresets("/pvw/server/assets/cmap-WSA-Enlil.json")
 # Adds the filter in periodic_point_data.py to paraview.simple, as
-# pvs.LongitudeWrappedCellDatatoPointData.
+# pvs.LongitudeWrappedCellDataToPointData.
 pvs.LoadPlugin("/pvw/server/periodic_point_data.py", remote=False)
 
 
@@ -327,8 +327,8 @@ class App(pv_protocols.ParaViewWebProtocol):
             # periodic_point_data.py), and its slices cut this point data.
             # Slices that cut the cell data show a line at 0/360 and where a
             # tilted plane crosses a boundary between latitude cells.
-            self.data = pvs.LongitudeWrappedCellDatatoPointData(
-                registrationName=f"3D-CellDatatoPointData", Input=self.model.data
+            self.data = pvs.LongitudeWrappedCellDataToPointData(
+                registrationName="3D-CellDatatoPointData", Input=self.model.data
             )
             to_slice = self.data
             as_cut = True
@@ -399,13 +399,13 @@ class App(pv_protocols.ParaViewWebProtocol):
 
         # Create the slices
         self.lon_slice = slice.Slice(
-            to_slice, as_cut,slice_type="Plane", normal=(0, 0, 1), name="Longitude"
+            to_slice, as_cut, slice_type="Plane", normal=(0, 0, 1), name="Longitude"
         )
         self.lat_slice = slice.Slice(
-            to_slice, as_cut,slice_type="Plane", normal=(0, 1, 0), name="Latitude"
+            to_slice, as_cut, slice_type="Plane", normal=(0, 1, 0), name="Latitude"
         )
         self.radial_slice = slice.Slice(
-            to_slice, as_cut,slice_type="Sphere", radius=1, name="Radial"
+            to_slice, as_cut, slice_type="Sphere", radius=1, name="Radial"
         )
 
         # Dictionary mapping of string names to the object
