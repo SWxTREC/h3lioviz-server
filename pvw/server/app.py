@@ -323,25 +323,29 @@ class App(pv_protocols.ParaViewWebProtocol):
         """Initialize all of the paraview filters"""
         # Force all cell data to point data in the volume
         if isinstance(self.model, models.Enlil):
-            # Enlil's grid is joined across longitude 0/360 (see
-            # periodic_point_data.py), and its slices cut this point data.
-            # Slices that cut the cell data show a line at 0/360 and where a
-            # tilted plane crosses a boundary between latitude cells.
+            # Enlil's point data is joined across longitude 0/360 when its
+            # grid passes the filter's check (see periodic_point_data.py), so
+            # the slices, contours, CME and threshold built on it show no
+            # line at 0/360. The slices cut this point data instead of
+            # converting their own cell data, which also removes the lines
+            # where a tilted plane crosses a boundary between latitude cells.
             self.data = pvs.LongitudeWrappedCellDataToPointData(
                 registrationName="3D-CellDatatoPointData", Input=self.model.data
             )
             to_slice = self.data
-            as_cut = True
+            convert_on_slice = False
         else:
+            # Euhforia keeps ParaView's conversion: the filter above has
+            # been tested only on Enlil runs
             self.data = pvs.CellDatatoPointData(
-                registrationName=f"3D-CellDatatoPointData", Input=self.model.data
+                registrationName="3D-CellDatatoPointData", Input=self.model.data
             )
             self.data.ProcessAllArrays = 1
             self.data.PassCellData = 1
             # Euhforia's slices cut its model data and convert the cell data
             # to point data on each slice
             to_slice = self.model.data
-            as_cut = False
+            convert_on_slice = True
 
         self.bvec = pvs.Calculator(registrationName="3D-Bvec", Input=self.data)
         self.bvec.AttributeType = "Point Data"
@@ -399,13 +403,21 @@ class App(pv_protocols.ParaViewWebProtocol):
 
         # Create the slices
         self.lon_slice = slice.Slice(
-            to_slice, as_cut, slice_type="Plane", normal=(0, 0, 1), name="Longitude"
+            to_slice,
+            convert_on_slice,
+            slice_type="Plane",
+            normal=(0, 0, 1),
+            name="Longitude",
         )
         self.lat_slice = slice.Slice(
-            to_slice, as_cut, slice_type="Plane", normal=(0, 1, 0), name="Latitude"
+            to_slice,
+            convert_on_slice,
+            slice_type="Plane",
+            normal=(0, 1, 0),
+            name="Latitude",
         )
         self.radial_slice = slice.Slice(
-            to_slice, as_cut, slice_type="Sphere", radius=1, name="Radial"
+            to_slice, convert_on_slice, slice_type="Sphere", radius=1, name="Radial"
         )
 
         # Dictionary mapping of string names to the object

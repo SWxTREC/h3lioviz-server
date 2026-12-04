@@ -75,7 +75,8 @@ class LongitudeWrappedCellDataToPointData(VTKPythonAlgorithmBase):
             outputType="vtkStructuredGrid",
         )
         # Why the last update fell back to ParaView's conversion (None if it
-        # did not), so each new reason is printed once, not at every time step
+        # did not). A reason is printed only when it differs from this, so
+        # one that lasts is not printed at every time step.
         self._fallback_reason = None
 
     def RequestData(
