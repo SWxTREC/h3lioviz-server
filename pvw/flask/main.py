@@ -48,7 +48,7 @@ def available_runs():
     except Exception as e:
         logger.exception("Failed to list available runs")
         abort(500, description=f"Failed to list runs: {e}")
-    return jsonify(data), 200
+    return jsonify({"data": data, "next_token": None}), 200
 
 
 @app.route("/h3lioviz/metadata/syncMetadata", methods=["GET"])

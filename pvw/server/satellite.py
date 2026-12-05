@@ -416,9 +416,11 @@ class _TexturedPlanet(Satellite):
 
     def show(self):
         self.texture_display.show()
+        self.label_display.show()
 
     def hide(self):
         self.texture_display.hide()
+        self.label_display.hide()
 
 
 class Mars(_TexturedPlanet):

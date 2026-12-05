@@ -786,7 +786,8 @@ class App(pv_protocols.ParaViewWebProtocol):
             elif obj == "sat_fieldlines":
                 self._fieldlines_visible = True
                 for sat in self.satellites:
-                    self.satellites[sat].show_fieldline()
+                    if sat not in INNER_PLANETS:
+                        self.satellites[sat].show_fieldline()
                 self.earth.show_fieldline()
             elif obj == "logo":
                 self.logo_display.show()
@@ -811,7 +812,8 @@ class App(pv_protocols.ParaViewWebProtocol):
             elif obj == "sat_fieldlines":
                 self._fieldlines_visible = False
                 for sat in self.satellites:
-                    self.satellites[sat].hide_fieldline()
+                    if sat not in INNER_PLANETS:
+                        self.satellites[sat].hide_fieldline()
                 self.earth.hide_fieldline()
             elif obj == "logo":
                 self.logo_display.hide()
