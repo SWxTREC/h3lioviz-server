@@ -1,16 +1,17 @@
-import argparse
+from datetime import datetime, timedelta
 import hashlib
 import json
 import pathlib
-import re
+import sys
 import time
 import urllib.request
 import warnings
-from datetime import datetime, timedelta
+import re
+import argparse
+
 
 import numpy as np
 import xarray as xr
-from process_helioweb import HELIOWEB_OBJECT_CODES, process_helioweb
 from structured_grid import write_vts
 
 # Earth to Sun distance (m)
@@ -171,8 +172,6 @@ def process_evo(ds):
 
     ds = ds.rename(name_map)
     rad = ds["X1"] / AU
-    # TODO This conversion from colat/zenith angle -> elevation angle is probably unnecessary
-    # since we don't use the 'lat' variable anywhere else
     lat = np.pi / 2 - ds["X2"]
     # subtract pi to point towards Earth
     lon = ds["X3"]
@@ -219,17 +218,29 @@ def process_evo(ds):
 
     return ds
 
+def write_time_index(run_dir, names):
+    """
+    Write pv-tim.series, the index of time file names and times the ParaView
+    server reads instead of opening every file (the same format the
+    swxtrec-cdk ingest Lambda writes). Each time is read back from the
+    written file as stored, as ParaView reads it. If the times do not
+    strictly increase, the server would not use the index, so none is
+    written (and an older one from a previous run of this script is
+    removed) and the server reads the times from the files.
+    """
+    files = []
+    for name in names:
+        with xr.open_dataset(run_dir / name, decode_times=False) as ds:
+            files.append({"name": name, "time": ds["time"].item()})
+    times = [entry["time"] for entry in files]
+    if any(later <= earlier for earlier, later in zip(times, times[1:])):
+        warnings.warn("TIM file times do not strictly increase, so no pv-tim.series was written")
+        (run_dir / "pv-tim.series").unlink(missing_ok=True)
+        return
+    with open(run_dir / "pv-tim.series", "w") as f:
+        json.dump({"file-series-version": "1.0", "files": files}, f)
 
-def process_directory(
-    path: pathlib.Path,
-    download_images=False,
-    radius_downsample=1,
-    longitude_downsample=1,
-    latitude_downsample=1,
-    aggregation="mean",
-    boundary="trim",
-    helioweb_objects: list[str] = [],
-):
+def process_directory(path, download_images=False, radius_downsample=1, longitude_downsample=1, latitude_downsample=1, aggregation="mean", boundary="trim"):
     """
     Processes the given directory to transform the files into
     suitable data for Paraview ingest.
@@ -240,18 +251,16 @@ def process_directory(
         Path of the directory to process
     download_images : bool (default False)
         Whether to download solar images or not
-    radius_downsample : int (default 1)
+    radius_downsample : int (default 1; the command line defaults to 8)
         Factor by which to downsample the radius
-    longitude_downsample : int (default 1)
+    longitude_downsample : int (default 1; the command line defaults to 2)
         Factor by which to downsample the longitude
-    latitude_downsample : int (default 1)
+    latitude_downsample : int (default 1; the command line defaults to 2)
         Factor by which to downsample the latitude
     aggregation : str (default "mean")
         Aggregation method to use for downsampling
     boundary : str (default "trim")
         Boundary handling method for downsampling
-    helioweb_objects : list[str] (default [])
-        List of helioweb objects to process
     """
     tim_fnames = sorted(path.glob("tim.*.nc"))
     if len(tim_fnames) == 0:
@@ -272,15 +281,7 @@ def process_directory(
     for i, fname in enumerate(tim_fnames):
         with xr.load_dataset(fname) as ds:
             # Apply downsampling using the specified aggregation method
-            ds = getattr(
-                ds.coarsen(
-                    n1=radius_downsample,
-                    n2=latitude_downsample,
-                    n3=longitude_downsample,
-                    boundary=boundary,
-                ),
-                aggregation,
-            )()
+            ds = getattr(ds.coarsen(n1=radius_downsample, n2=latitude_downsample, n3=longitude_downsample, boundary=boundary), aggregation)()
 
             # Process single file
             ds = process_tim(ds)
@@ -294,11 +295,9 @@ def process_directory(
                     cone_fname = cone_fnames[0]
                     cone_metadata = generate_cone_metadata_dict(cone_fname)
                     metadata = metadata | cone_metadata
-                else:
-                    warnings.warn(
-                        "No CONE file found so the following fields will not be present in metadata.json:"
-                        " cme_longitude, cme_latitude, cme_time, cme_cone_half_angle, and cme_radial_velocity"
-                    )
+                else: 
+                    warnings.warn("No CONE file found so the following fields will not be present in metadata.json:" \
+                        " cme_longitude, cme_latitude, cme_time, cme_cone_half_angle, and cme_radial_velocity")
 
                 # Save the metadata
                 newpath = path / f"pv-ready-data-{metadata['run_id']}"
@@ -308,9 +307,8 @@ def process_directory(
                 with open(newpath / "metadata.json", "w") as f:
                     f.write(json.dumps(metadata, cls=NumpyEncoder))
 
-            # Store Cartesian coordinates and periodic point data directly.
             write_vts(ds, newpath / f"pv-{fname.stem}.vts")
-    print(f"TIM files processed: {time.time() - t0} s")
+    print(f"TIM files processed: {time.time()-t0} s")
 
     print(f"Processing {len(evo_fnames)} EVO files")
     for fname in evo_fnames:
@@ -338,29 +336,21 @@ def process_directory(
                         )
                     )
                 )
-    print(f"Evo files processed: {time.time() - t0} s")
-
-    if helioweb_objects:
-        t0 = time.time()
-        print("Processing HelioWeb objects.")
-
-        start_datetime = tim_datetime(tim_fnames[0])
-        end_datetime = tim_datetime(tim_fnames[-1])
-
-        process_helioweb(helioweb_objects, start_datetime, end_datetime, newpath)
-        print(f"HelioWeb objects processed: {time.time() - t0} s")
+    print(f"Evo files processed: {time.time()-t0} s")
 
     if download_images:
-        # Cover every simulation day, including runs without evolution files.
-        start_date = tim_datetime(tim_fnames[0]).replace(hour=0, minute=0, second=0)
-        end_date = tim_datetime(tim_fnames[-1])
+        # Downloading images now, we want to download for every day in the dataset
+        # Convert numpy datetime64 (strip nanoseconds component),
+        # then to a Python datetime object
+        start_date = ds["time"].data[0].astype("datetime64[s]").astype(object)
+        end_date = ds["time"].data[-1].astype("datetime64[s]").astype(object)
         dt = timedelta(days=1)
         curr_date = start_date
         while curr_date <= end_date:
             download_hmi(curr_date, outdir=str(newpath) + "/solar_images")
             curr_date += dt
 
-        print(f"Images saved: {time.time() - t0} s")
+        print(f"Images saved: {time.time()-t0} s")
 
 
 def process_metadata(ds, path=None, run_id=None):
@@ -381,8 +371,8 @@ def process_metadata(ds, path=None, run_id=None):
     """
     s = json.dumps(ds.attrs, cls=NumpyEncoder)
     # Hash based on the metadata of the run
-    hash_digest = hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
-    ds = ds.assign_attrs(hash_digest=hash_digest)
+    hash_digest = hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]    
+    ds = ds.assign_attrs(hash_digest=hash_digest) 
     # Determine the institute based on the project name
     project = ds.attrs.get("project", "")
     if project.startswith("a8b1"):
@@ -399,16 +389,14 @@ def process_metadata(ds, path=None, run_id=None):
     # Extract the run_id from the dataset attributes
     if not run_id:
         # In order to extract the run_id from a SWPC run, the path must end with wsa_enlil_57484.57285344.dbqs0
-        if institute == "SWPC" and re.match(
-            r"^.*wsa_enlil_\d{5}\.\d*\.dbqs0", path.name
-        ):
+        if institute == "SWPC" and re.match(r"^.*wsa_enlil_\d{5}\.\d*\.dbqs0", path.name):
             run_id = path.name.split("_")[-1].split(".")[0]
         else:
             run_id = hash_digest
-
+        
     ds = ds.assign_attrs(run_id=run_id)
-
-    return {**ds.attrs, "program": "enlil", "data_format": "vts-point-data"}
+        
+    return ds.attrs
 
 
 def download_hmi(date: datetime, outdir=None, resolution="1k"):
@@ -488,7 +476,7 @@ def generate_cone_metadata_dict(cone_fname):
     dict
         Dictionary containing fields of interest from cone file
     """
-
+    
     with open(cone_fname, "r", encoding="utf-8") as cone_file:
         cone_text = cone_file.read()
 
@@ -496,7 +484,7 @@ def generate_cone_metadata_dict(cone_fname):
     data = {}
     for line in cone_text.splitlines():
         # Clear whitespace and remove trailing commas
-        line = line.strip().rstrip(",")
+        line = line.strip().rstrip(',')
         if line.startswith("lon="):
             data["cme_longitude"] = line.split("=")[1]
         elif line.startswith("ldates="):
@@ -511,12 +499,6 @@ def generate_cone_metadata_dict(cone_fname):
     return data
 
 
-def tim_datetime(path):
-    with xr.open_dataset(path, decode_times=False) as ds:
-        run_start = _convert_time(ds.attrs["rundate_cal"])
-        return run_start + timedelta(seconds=float(ds["TIME"].item()))
-
-
 def main():
     parser = argparse.ArgumentParser(
         prog="H3lioviz Enlil Output Processor",
@@ -524,78 +506,51 @@ def main():
     )
     parser.add_argument(
         "path",
-        type=pathlib.Path,
+        type=str,
         help="Path to the directory containing Enlil .nc files to process.",
     )
     parser.add_argument(
         "--radius-downsample",
         type=int,
         default=8,
-        help="Downsample the radius dimension by this factor. Default is %(default)s.",
+        help="Downsample the radius dimension by this factor (1 means no downsampling). Default: %(default)s.",
     )
     parser.add_argument(
         "--longitude-downsample",
         type=int,
         default=2,
-        help="Downsample the longitude dimension by this factor. Default is %(default)s.",
+        help="Downsample the longitude dimension by this factor (1 means no downsampling). Default: %(default)s.",
     )
     parser.add_argument(
         "--latitude-downsample",
         type=int,
         default=2,
-        help="Downsample the latitude dimension by this factor. Default is %(default)s.",
+        help="Downsample the latitude dimension by this factor (1 means no downsampling). Default: %(default)s.",
     )
     parser.add_argument(
         "--aggregation",
         type=str,
         choices=["mean", "max", "min", "median"],
         default="mean",
-        help="Aggregation method to apply to the downsampling.",
+        help="Aggregation method to apply to the downsampling. Default: %(default)s.",
     )
     parser.add_argument(
         "--boundary",
         type=str,
         choices=["trim", "pad", "exact"],
         default="trim",
-        help="How to handle boundaries during coarsening. Default is trim.",
+        help="How to handle boundaries during coarsening. Default: %(default)s."
     )
-    parser.add_argument(
-        "--helioweb-objects",
-        type=lambda x: x.split(","),
-        default=[],
-        help=f"A list of helioweb objects you would like processed evo files for. Allowable values include {list(HELIOWEB_OBJECT_CODES.keys())!s}",
-    )
-
     args = parser.parse_args()
 
-    if (
-        args.radius_downsample < 1
-        or args.longitude_downsample < 1
-        or args.latitude_downsample < 1
-    ):
+    if args.radius_downsample < 1 or args.longitude_downsample < 1 or args.latitude_downsample < 1:
         raise ValueError("Downsampling factors must be greater than or equal to 1.")
 
-    path = args.path
+    path = pathlib.Path(args.path)
     if not path.exists() or not path.is_dir():
         raise ValueError(f"Provided path {path} is not a directory")
-
-    if not all(
-        helioweb_object in HELIOWEB_OBJECT_CODES.keys()
-        for helioweb_object in args.helioweb_objects
-    ):
-        raise ValueError(
-            f"One or more helioweb objects provided does not exist in HELIOWEB_OBJECT_CODES. Available values are {HELIOWEB_OBJECT_CODES.keys()!s}"
-        )
-
-    process_directory(
-        path,
-        radius_downsample=args.radius_downsample,
-        longitude_downsample=args.longitude_downsample,
-        latitude_downsample=args.latitude_downsample,
-        boundary=args.boundary,
-        aggregation=args.aggregation,
-        helioweb_objects=args.helioweb_objects,
-    )
+    
+    process_directory(path, radius_downsample=args.radius_downsample, longitude_downsample=args.longitude_downsample, latitude_downsample=args.latitude_downsample, boundary=args.boundary, aggregation=args.aggregation)
 
 
 if __name__ == "__main__":

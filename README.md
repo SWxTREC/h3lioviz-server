@@ -4,7 +4,7 @@ This repository hosts the code to run a ParaView visualization server for 3D hel
 
 Live deployment for interactive use: <https://swx-trec.com/h3lioviz/>
 
-## Additonal Documentation
+## Additional Documentation
 
 - [Apache](docs/Apache.md)
 - [Flask](docs/Flask.md)
@@ -25,7 +25,7 @@ Apache serves as the main entry point and handles routing:
 
 - `/` -> Reroutes to `/h3lioviz/`
 - `/h3lioviz/*` -> All routes except the below endpoints route to the Frontend Web Application
-- `/h3lioviz/paraview` -> ParaView Web service (creates visualization sessions)
+- `/h3lioviz/paraview/` -> ParaView Web service (creates visualization sessions; the trailing slash is required)
 - `/h3lioviz/proxy` -> WebSocket proxy (maps session IDs to ParaView ports)
 - `/h3lioviz/metadata/` -> Flask API for metadata operations
 
@@ -42,7 +42,7 @@ server.sh (paraview/websockets) environment variables:
 - EXTRA_PVPYTHON_ARGS: extra arguments to pass to pvpython (comma-separated, no extra spaces)
   Example: "-dr,--mesa-swr"
 
-Note: If SERVER_NAME and PROTOCOL are not specified, the container defaults to `ws://localhost`.
+Note: If either SERVER_NAME or PROTOCOL is unset, the container uses `ws://localhost`.
 
 Paraview & Flask environment variables:
 
@@ -50,13 +50,14 @@ Paraview & Flask environment variables:
 - AWS_DEFAULT_REGION: Required by flask for dynamodb access.
 - TABLE_NAME: The name of the table that will store run metadata
 
-Note: If AWS_DEFAULT_REGION and TABLE_NAME are not specified, any calls to flask (except /h3lioviz/metadata/health) will fail.
+Note: Each flask route needs only the variables it uses: getTimeSeries needs S3_BUCKET_NAME, availableRuns needs TABLE_NAME and AWS_DEFAULT_REGION, and syncMetadata needs all three. A route whose variable is missing returns HTTP 500; /h3lioviz/metadata/health needs none.
+The EC2s deployed by swxtrec-cdk set only SERVER_NAME, PROTOCOL and S3_BUCKET_NAME, so availableRuns and syncMetadata fail on them; deployed sites use the swxtrec-cdk Lambda functions for those.
 If S3_BUCKET_NAME is not specified, paraview will not be able to download new runs on-the-fly, but will still be able to utilize runs on disk.
 
 ### Logging Locations ***Within*** Container
 
 - Flask: `/data/launcher/log/flask.log`
-- Paraview: `/data/launcher/log/<hashed_session_id>.log` & `/data/launcher/log/launcherLog.log`
+- Paraview: `/data/launcher/log/<session_id>.txt` & `/data/launcher/log/launcherLog.log`
 - Apache: `/data/launcher/log/001-pvw_access.log` & `/data/launcher/log/001-pvw_error.log`
 
 ## Prerequisites
@@ -65,17 +66,20 @@ To work with this repository, you will need:
 
 - [Docker](https://docs.docker.com/get-docker/).
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) (for AWS deployments)
-- Access to the SWx-TREC AWS ECR repository (for production/development deployments), or a personal one (for deployments to an account other than prod or dev).
+- [Node.js](https://nodejs.org/) 20 (only for building the frontend yourself, steps 1-7 below; the frontend's `package.json` declares `>=20.19.3 <21`; npm only warns outside that range, and the Dockerfile builds the frontend with Node 22)
+- Access to the SWx-TREC AWS ECR repository (for deployments). swxtrec-cdk always pulls the image from this repository, in every account; only the image tag is configurable.
 
 ## Building the Docker Image
 
-[!NOTE]
-The Dockerfile now includes steps to build the frontend. You can build the image with an included environment file by selecting one of the currently supported options (`dev`, `prod`, or `swpc`) via a Docker build argument (default is `dev` if unspecified). Other environments (for example, a future `noaa` option) are not yet available. The `--build-arg BUILD_FRONTEND` is optional since this argument defaults to true. 
+> [!NOTE]
+> The Dockerfile now includes steps to build the frontend. You can build the image with an included environment file by selecting one of the currently supported options (`dev`, `prod`, or `swpc`) via a Docker build argument (default is `dev` if unspecified). Other environments (for example, a future `noaa` option) are not yet available. The `--build-arg BUILD_FRONTEND` is optional since this argument defaults to true. 
+
+On an Apple Silicon Mac, add `--platform linux/amd64` to every `docker build` and `docker run` command below: the image downloads x86_64 builds of ParaView, the AWS CLI and s5cmd.
 
 Build the image locally:
 
 ```bash
-docker build --build-arg FRONTEND_ENVIRONMENT=prod --build-arg BUILD_FRONTEND=true .
+docker build --build-arg FRONTEND_ENVIRONMENT=prod --build-arg BUILD_FRONTEND=true -t h3lioviz .
 ```
 
 For advanced usage and to build a different version of the frontend locally, you can
@@ -91,8 +95,8 @@ Enter the repo and open `src/environments/environment.dev.ts` and `src/environme
 
 Edit the following configuration items:
 
-- Set `environment.aws.api` to `https://h3lioviz-api.{your-domain}/` (an API Gateway created by swxtrec-cdk).
-- Set `environmentConfig.sessionManagerURL` to `https://paraview-web.{your-domain}/h3lioviz/paraview`.
+- Set `environment.aws.api` to `https://h3lioviz-api.{your-domain}/` (a CloudFront distribution created by swxtrec-cdk, which forwards to a load balancer that routes to AWS Lambda functions).
+- Set `environmentConfig.sessionManagerURL` to `https://paraview-web.{your-domain}/h3lioviz/paraview/` (the trailing slash is required; the launcher returns 404 without it).
 
 ### Step 3: Install the Frontend Dependencies
 
@@ -105,13 +109,13 @@ npm install
 Depending on whether or not you're trying to build the frontend for dev or prod run:
 
 ```bash
-npm build:dev
+npm run build:dev
 ```
 
 or
 
 ```bash
-npm build:prod
+npm run build:prod
 ```
 
 ### Step 5: Clone the h3lioviz-server Repository
@@ -143,7 +147,7 @@ docker build --build-arg BUILD_FRONTEND=false -t h3lioviz .
 
 ### Local Development Deployment
 
-This will run the h3lioviz docker image you have build locally. If you want to pull the latest dev/prod image, replace h3lioviz:latest with public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:<tag> with the dev or prod tag.
+This will run the h3lioviz docker image you have built locally. To run a published image instead, replace h3lioviz:latest with public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:<tag>. The `dev` and `prod` images carry no frontend of their own (deployed sites get it from CloudFront). With the `pvw` mount, the server code and any frontend come from your checkout, whichever image you run.
 
 NOTE: This does not currently entirely work due to the container's dependency on AWS resources.
 The paraview code will serve the websocket just fine, and the frontend will be accessible, but the flask routes served by the container as well as on-the-fly run downloading will not work.
@@ -152,41 +156,30 @@ The paraview code will serve the websocket just fine, and the frontend will be a
 docker run -p 0.0.0.0:8080:80 \
   -e SERVER_NAME=127.0.0.1:8080/h3lioviz \
   -e PROTOCOL=ws \
-  -v ${PWD}/pvw:/pvw \
   -v ${PWD}/test-data:/data \
   -it h3lioviz:latest
 ```
 
 The server will be available at `http://127.0.0.1:8080`.
 
-The pvw directory is mounted directly within the docker container, so any changes to the code within will be reflected next time the connection is refreshed.
+To test changes to the pvw directory without rebuilding, add `-v ${PWD}/pvw:/pvw` to mount it directly within the docker container.
+The mount hides the image's `/pvw/venv`, so flask will not start, and the frontend bundled in `/pvw/www`, so copy a built frontend into `pvw/www` first (see step 6).
+Changes to `pvw/server` take effect in the session after the next one: the launcher keeps one ParaView process started ahead of time (the spare), which has already loaded the old code, and starts the next spare 10 s after handing one out. Changes to `pvw/flask`, `pvw/launcher/config.json` or `pvw/launcher/spare_launcher.py` need a container restart.
 
 ### AWS ECR Deployment
 
-The official ECR repository is: `public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa`
+The official ECR repository is: `public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa`. It is a public repository in the dev account. Each EC2 runs `/docker/docker-launch.sh` at boot, which pulls the tag its account names in swxtrec-cdk's `cdk.json` (`paraview_image_tag`: `prod` for prod and swpc; `dev` for dev, legacy and any account that leaves it unset). A new image therefore goes live at the instance's next start.
 
-#### Pushing to Development
+#### Development and production: GitHub Actions
 
-1. Authenticate with AWS ECR:
+`dev` and `prod` are built and moved by workflows, not by hand:
 
-```bash
-aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws/swx-trec/
-```
+- **Build and publish image** (`.github/workflows/build-image.yml`) runs on every push to `main` that changes the image (the `Dockerfile`, `pvw/` or `docker/`) or the build workflow and smoke test; a docs-only merge builds nothing. It builds the image without a bundled frontend (`BUILD_FRONTEND=false`; deployed sites get the frontend from CloudFront), checks that it starts a ParaView session and that its metadata server answers the health route (`.github/scripts/smoke-test.sh`), pushes it under a tag no other build reuses (`sha-<12 hex of the commit>`, or `sha-<12 hex>-run<run id>.<attempt>` for a rebuild of the same commit), and moves `dev` to it unless `main` has taken a newer change to the image in the meantime. Pull requests run the build and the smoke test only. A manual dispatch on `main` from the Actions tab always builds, and publishes as a push does.
+- **Promote image to prod** (`.github/workflows/promote-image.yml`) is started by hand from the Actions tab once an image has been tested on dev, and waits for a reviewer's approval (the `prod` environment; see `.github/iam/README.md`). Give it that image's digest (`sha256:...`, shown in the build's summary) or build tag; an empty input promotes whatever `dev` names at that moment, which is a newer image if main has moved since the test. Nothing is rebuilt, so prod runs exactly the image promoted. Rolling back is the same dispatch with an older digest.
 
-2. Tag your image:
+Older images are kept for rollback and reference: each build keeps its own tag, and each promotion that moves `prod` tags the image it named before as `prod-until-<UTC time>-run<run id>`. The workflows never delete images. Very old ones can be removed by hand; see `.github/iam/README.md` for which must stay. The workflows' AWS roles are also described there.
 
-```bash
-docker tag h3lioviz:latest public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:dev
-```
-
-3. Push to ECR:
-
-```bash
-docker push public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:dev
-```
-
-Note that the EC2 instance will not update the docker image until it has fully rebooted.
-If you want to manually force the update, remotely connect to the instance and run:
+To run a new image before the instance's next start, remotely connect to the instance and run:
 
 ```bash
 sudo su
@@ -194,34 +187,33 @@ export PATH="$PATH:/usr/local/bin"
 /docker/docker-launch.sh
 ```
 
-#### Pushing to Production
+#### Pushing by hand
 
-Follow the same steps as above, but use the `:prod` tag instead of `:dev`:
+Other tags (for example the SWPC stand-in images `noaa` and `noaatest`, which bundle their own frontend build) are still pushed by hand. Do not push `dev`, `prod`, `sha-*` or `prod-until-*` by hand: the workflows own those tags, a hand push records no commit, overwriting a `sha-` tag would make a promotion by that tag pick up a different image, and overwriting a `prod-until-` tag would lose track of an earlier prod image.
 
-```bash
-docker tag h3lioviz:latest public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:prod
-docker push public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:prod
-```
-
-#### Pushing to Legacy (Testing Environment)
-
-For testing on legacy, create an ECR (or use a pre-existing one) and run the above commands referencing that ECR.
-
-1. Authenticate with the legacy account:
+1. Authenticate with AWS ECR:
 
 ```bash
-aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin <ECR Name>
+aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
 ```
 
-2. Tag and push:
+2. Tag your image:
 
 ```bash
-docker tag h3lioviz:latest <ECR Name>
-docker push <ECR Name>
-docker logout public.ecr.aws
+docker tag h3lioviz:latest public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:<tag>
 ```
 
-> **Note**: Remember to log out of the public ECR after pushing, as credentials can interfere with accessing public AWS ECR repositories.
+3. Push to ECR:
+
+```bash
+docker push public.ecr.aws/swx-trec/pvw-h3lioviz-osmesa:<tag>
+```
+
+#### Testing an image on legacy or a test account
+
+Legacy and any account that leaves `paraview_image_tag` unset pull `dev` from the swx-trec repository, so they follow the build workflow. To run a different image there, push it to swx-trec under a tag of your own (as above), then connect to the instance (Session Manager is enabled on it), set the `image:` line in `/docker/docker-compose-cpu.yaml` to your tag, and run `/docker/docker-launch.sh` as shown above, which pulls the image and restarts the container. Set the line back the same way when you are done. Changing `paraview_image_tag` in swxtrec-cdk's `cdk.json` alone does not do this on an existing instance: the tag is written into the instance's user data, which runs only at first boot, so a deploy restarts the instance without rewriting the compose file. It takes effect on a newly created instance.
+
+> **Note**: Log out of the public ECR after pushing (`docker logout public.ecr.aws`), as credentials can interfere with pulling from public AWS ECR repositories.
 
 ## Test Data
 
@@ -229,9 +221,9 @@ docker logout public.ecr.aws
 
 You can download test data from one of the dev account data buckets. Thinned runs are around 1.2GB.
 
-1. Locate a bucket called `h3lioviz.<domain_name>.com`
-2. Identify a run to download: `/data/h3lioviz/pv-ready-data-<run_id>`
-3. Download the run: `s5cmd cp "s3://<bucket_name>/data/h3lioviz/pv-ready-data-<run_id>/\*" ./test-data/pv-ready-data-<run_id>/`
+1. Locate a bucket called `h3lioviz.<domain_name>` (for example `h3lioviz.dev.swx-trec.com`)
+2. Identify a run to download: `data/h3lioviz/pv-ready-data-<run_id>`
+3. Download the run: `s5cmd cp "s3://<bucket_name>/data/h3lioviz/pv-ready-data-<run_id>/*" ./test-data/pv-ready-data-<run_id>/`
 
 ### Generating Your Own Data
 
@@ -241,20 +233,12 @@ Reference the [README](scripts/README.md) in `scripts/` for instructions on how 
 
 The primary data files used by ParaView for visualization are:
 
-- `pv-tim.XXXX.vts` - Compressed VTK structured-grid time-step files (where XXXX is the time-step number)
+- `pv-tim.XXXX.nc` - Time-step files (where XXXX is the time-step number)
+- `data_*.vts` - Time-step files for Euhforia runs
+- `pv-data-3d.nc` - A single file holding every time step, for runs processed the legacy way
 
-Each file stores Cartesian points in AU and the simulation fields as point data.
-New output uses raw appended LZ4 compression and retains the original field precision
-for faster timestep loading.
-The 0° and 360° planes have identical coordinates and values, closing the longitude
-seam before ParaView slices the data. `TimeValue` stores UTC seconds since the Unix
-epoch, so animation and satellite positions use the simulation timestamps.
-`metadata.json` identifies these runs with `program: "enlil"` and
-`data_format: "vts-point-data"`. Existing `pv-tim.XXXX.nc` and `pv-data-3d.nc` runs
-remain readable; when both formats are present, the server prefers VTS.
-Seam handling happens entirely during preprocessing. Reprocess legacy NetCDF runs
-to VTS to receive the fix; the server no longer applies a seam-blending filter.
-The test-data directory contains additional files (satellite evolution files, metadata, etc.) that are graphed by the frontend but are not directly loaded by ParaView.
+These files contain the 3D heliospheric simulation data.
+A run directory also holds the satellite evolution files (`evo.*.json`, which ParaView reads for satellite positions and the frontend graphs; `process_output.py` also writes `evo.*.nc` copies) and `metadata.json`, which describes the run.
 
 ## Adding Python Packages
 
@@ -263,10 +247,9 @@ Python packages are installed via a virtual environment during the Docker build 
 1. Add the required packages to `pvw/requirements.txt`
 2. Rebuild the Docker image
 
-The virtual environment is created by the Dockerfile and is utilized for flask in server.sh. Note that there is code in place to allow paraview to access the venv, but is currently not in use.
+The virtual environment `/pvw/venv` is created by the Dockerfile and is used for flask in server.sh. ParaView's `pvpython` runs with a separate venv, `/opt/pv-venv` (`pvpython --venv`), which holds wslink and its dependencies, because ParaView 6 no longer bundles it.
 
-> **Note**: While paraview can get access to additional python packages, our current version of paraview was built with a now outdated SSL version, which makes it close to impossible to use libraries like boto3.
-> We currently rely on using AWS CLI commands for downloading runs. This restriction only applies to python scripts invoked using the pvpython command.
+> **Note**: Python scripts run with `pvpython` download runs with s5cmd (`pvw/server/app.py`) rather than boto3. ParaView 5.10, which this server ran before the 6.1 upgrade, was built with an outdated SSL version that made libraries like boto3 close to impossible to use there; this has not been re-checked on 6.1.
 
 ## Repository Structure
 
@@ -286,7 +269,8 @@ h3lioviz-server/
 ├── scripts/               # Data processing scripts
 ├── test-data/             # Test simulation data
 ├── Dockerfile             # Container build definition
-├── README.md              # Root documentation page
+├── LICENSE                # License
+└── README.md              # Root documentation page
 ```
 
 ## Container Implementation Details
