@@ -168,8 +168,8 @@ def _why_not_wrappable(data: vtkStructuredGrid) -> str | None:
     str or None
         Why the grid cannot be joined across longitude 0/360, or None if it
         can: it is 3D with no blanked points and no cell ghost array, every
-        cell array is a floating point array with one component (all that
-        Enlil's reader gives), and the first and last planes of points along
+        cell array is a floating point array with one value per cell (all
+        that Enlil's reader gives), and the first and last planes of points along
         its last (slowest) axis are at the same place. On a spherical grid
         those planes are apart when that axis is not longitude, or does not
         go all the way around the Sun.
@@ -188,13 +188,16 @@ def _why_not_wrappable(data: vtkStructuredGrid) -> str | None:
     cells = data.GetCellData()
     for index in range(cells.GetNumberOfArrays()):
         array = cells.GetAbstractArray(index)
+        # RequestData reshapes each array to the grid's cells, which needs
+        # exactly one value per cell
         if (
             array.GetDataType() not in (VTK_FLOAT, VTK_DOUBLE)
             or array.GetNumberOfComponents() != 1
+            or array.GetNumberOfTuples() != data.GetNumberOfCells()
         ):
             return (
                 f"cell array {array.GetName()} is not a floating point array "
-                "with one component"
+                "with one value per cell"
             )
 
     # One row of points per plane of the last axis
