@@ -14,8 +14,8 @@ class Slice:
     convert_on_slice : bool
         True to convert the slice's cell data to point data on the slice
         (Euhforia). False to use the point data the slice cuts from *data*
-        (Enlil's, joined across longitude 0/360), for its colors and its
-        streamlines.
+        (Enlil's, joined across longitude 0/360 unless the filter that
+        makes it falls back), for its colors and its streamlines.
     slice_type : str
         The type of slice ("Plane", "Sphere")
     normal : 3-tuple
