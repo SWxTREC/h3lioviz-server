@@ -9,8 +9,13 @@ class Slice:
 
     Parameters
     ----------
-    celldata : Cell Data
+    data : paraview source
         The full 3D Paraview dataset
+    convert_on_slice : bool
+        True to convert the slice's cell data to point data on the slice
+        (Euhforia). False to use the point data the slice cuts from *data*
+        (Enlil's, joined across longitude 0/360 unless the filter that
+        makes it falls back), for its colors and its streamlines.
     slice_type : str
         The type of slice ("Plane", "Sphere")
     normal : 3-tuple
@@ -18,25 +23,26 @@ class Slice:
     radius : Number
         The radius of the sphere (only used for "Sphere" slice_type)
     name : str
-        S
+        The slice's name, which starts the names of the ParaView sources
+        it makes. For "Longitude" the circle the streamlines start from
+        takes its major radius along x instead of z.
     """
 
     def __init__(
         self,
-        celldata,
+        data,
+        convert_on_slice,
         slice_type="Plane",
         normal=(0, 0, 1),
         radius=1,
         name="",
         view=None,
     ):
-        self.celldata = celldata
+        self.data = data
         self.name = name
         self.view = view
         # Create the Paraview Slice
-        self.slice_data = pvs.Slice(
-            registrationName=f"{name}-Slice", Input=self.celldata
-        )
+        self.slice_data = pvs.Slice(registrationName=f"{name}-Slice", Input=self.data)
         self.slice_data.SliceType = slice_type
         self.slice_data.HyperTreeGridSlicer = "Plane"
         self.slice_data.SliceOffsetValues = [0.0]
@@ -48,11 +54,15 @@ class Slice:
             self.slice_data.SliceType.Radius = radius
         else:
             raise ValueError("Can only use a Plane or Sphere slice type")
-        # Now make point data on that slice
-        self.slice = pvs.CellDatatoPointData(
-            registrationName=f"{name}-Slice-CellDatatoPointData", Input=self.slice_data
-        )
-        self.slice.ProcessAllArrays = 1
+        if convert_on_slice:
+            # Now make point data on that slice
+            self.slice = pvs.CellDatatoPointData(
+                registrationName=f"{name}-Slice-CellDatatoPointData",
+                Input=self.slice_data,
+            )
+            self.slice.ProcessAllArrays = 1
+        else:
+            self.slice = self.slice_data
 
         # Set up the display, created when the slice is first shown
         self._variable = "Bz"
@@ -70,7 +80,8 @@ class Slice:
         # Set up additional filters for streamlines
         # 1. Ellipse source (Circle at 0.2 AU) in the proper plane
         # 2. Calculator filter for creating the vector components
-        # 3. CellData -> PointData filter on the plane
+        # 3. Point data on the plane: cut from Enlil's 3D point data, or
+        #    converted from the slice's cell data (Euhforia)
         # 4. StreamTracer with custom source from (1)
         # 5. Tubes for better display of (4)
         # 6. Arrows to indicate direction of the arrows

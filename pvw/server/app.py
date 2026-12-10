@@ -142,6 +142,12 @@ COLORBAR_LENGTH = 0.5
 COLORBAR_LEFT = 0.96
 
 pvs.ImportPresets("/pvw/server/assets/cmap-WSA-Enlil.json")
+# Adds the filter in longitude_wrapped_point_data.py to paraview.simple, as
+# pvs.LongitudeWrappedCellDataToPointData. The plugin loads in this pvpython
+# process, which runs the pipeline itself, as there is no separate pvserver.
+# remote=False asks for that; remote=True, the default, would do the same on
+# a connection that is not remote.
+pvs.LoadPlugin("/pvw/server/longitude_wrapped_point_data.py", remote=False)
 
 
 def _finite_number(value):
@@ -319,11 +325,30 @@ class App(pv_protocols.ParaViewWebProtocol):
     def _init_filters(self):
         """Initialize all of the paraview filters"""
         # Force all cell data to point data in the volume
-        self.data = pvs.CellDatatoPointData(
-            registrationName=f"3D-CellDatatoPointData", Input=self.model.data
-        )
-        self.data.ProcessAllArrays = 1
-        self.data.PassCellData = 1
+        if isinstance(self.model, models.Enlil):
+            # Enlil's point data is joined across longitude 0/360 when its
+            # grid passes the filter's check (see
+            # longitude_wrapped_point_data.py), so the slices, contours, CME,
+            # threshold and field lines built on it show no line at 0/360.
+            # The slices cut this point data instead of converting their own
+            # cell data, which also removes the lines where a tilted plane
+            # crosses a boundary between latitude cells.
+            self.data = pvs.LongitudeWrappedCellDataToPointData(
+                registrationName="3D-CellDatatoPointData", Input=self.model.data
+            )
+            to_slice = self.data
+            convert_on_slice = False
+        else:
+            # Euhforia uses ParaView's Cell Data to Point Data, in 3D and
+            # again on each slice: the filter above has been tested only on
+            # Enlil runs
+            self.data = pvs.CellDatatoPointData(
+                registrationName="3D-CellDatatoPointData", Input=self.model.data
+            )
+            self.data.ProcessAllArrays = 1
+            self.data.PassCellData = 1
+            to_slice = self.model.data
+            convert_on_slice = True
 
         self.bvec = pvs.Calculator(registrationName="3D-Bvec", Input=self.data)
         self.bvec.AttributeType = "Point Data"
@@ -381,13 +406,21 @@ class App(pv_protocols.ParaViewWebProtocol):
 
         # Create the slices
         self.lon_slice = slice.Slice(
-            self.model.data, slice_type="Plane", normal=(0, 0, 1), name="Longitude"
+            to_slice,
+            convert_on_slice,
+            slice_type="Plane",
+            normal=(0, 0, 1),
+            name="Longitude",
         )
         self.lat_slice = slice.Slice(
-            self.model.data, slice_type="Plane", normal=(0, 1, 0), name="Latitude"
+            to_slice,
+            convert_on_slice,
+            slice_type="Plane",
+            normal=(0, 1, 0),
+            name="Latitude",
         )
         self.radial_slice = slice.Slice(
-            self.model.data, slice_type="Sphere", radius=1, name="Radial"
+            to_slice, convert_on_slice, slice_type="Sphere", radius=1, name="Radial"
         )
 
         # Dictionary mapping of string names to the object
