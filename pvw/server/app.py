@@ -143,7 +143,10 @@ COLORBAR_LEFT = 0.96
 
 pvs.ImportPresets("/pvw/server/assets/cmap-WSA-Enlil.json")
 # Adds the filter in longitude_wrapped_point_data.py to paraview.simple, as
-# pvs.LongitudeWrappedCellDataToPointData.
+# pvs.LongitudeWrappedCellDataToPointData. The plugin loads in this pvpython
+# process, which runs the pipeline itself, as there is no separate pvserver.
+# remote=False asks for that; remote=True, the default, would do the same on
+# a connection that is not remote.
 pvs.LoadPlugin("/pvw/server/longitude_wrapped_point_data.py", remote=False)
 
 

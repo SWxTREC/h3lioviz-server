@@ -15,6 +15,12 @@ ParaView's, to within rounding.
 app.py loads this file as a ParaView plugin (pvs.LoadPlugin), which adds
 the filter to paraview.simple under its label with the spaces taken out:
 LongitudeWrappedCellDataToPointData, the class's own name.
+
+The filter is a VTK algorithm written in Python: a subclass of
+VTKPythonAlgorithmBase whose RequestData method fills the output, with
+decorators that describe it to ParaView. ParaView's guide explains both:
+https://docs.paraview.org/en/latest/ReferenceManual/pythonProgrammableFilter.html
+(section "Python Algorithm").
 """
 
 import numpy as np
@@ -45,6 +51,9 @@ from vtkmodules.vtkFiltersCore import vtkCellDataToPointData
 TOLERANCE_DEG = 0.01
 
 
+# The decorators describe the class to ParaView, which registers it as a
+# filter when app.py loads this file. The filter's one input must be a
+# structured grid, not a multiblock dataset of structured grids.
 @smproxy.filter(label="Longitude Wrapped Cell Data To Point Data")
 @smproperty.input(name="Input", port_index=0)
 @smdomain.datatype(dataTypes=["vtkStructuredGrid"], composite_data_supported=False)
@@ -89,7 +98,10 @@ class LongitudeWrappedCellDataToPointData(VTKPythonAlgorithmBase):
         outInfo: vtkInformationVector,
     ) -> int:
         """Fill the output for the current time step. ParaView's pipeline
-        calls this; it returns 1 for success."""
+        calls this when something shown needs the output and it is out of
+        date: each time the time step changes, not when a slice moves or the
+        color variable changes. It returns 1 for success."""
+        # The input grid and the empty output grid, from the pipeline
         inp = vtkStructuredGrid.GetData(inInfo[0])
         out = vtkStructuredGrid.GetData(outInfo)
         reason = _why_not_wrappable(inp)
@@ -110,18 +122,22 @@ class LongitudeWrappedCellDataToPointData(VTKPythonAlgorithmBase):
             return 1
         self._fallback_reason = None
 
-        # The points and cell arrays pass through unchanged
+        # The points and cell arrays pass through unchanged: a shallow copy
+        # shares the input's arrays instead of copying their values
         out.ShallowCopy(inp)
         dims = [0, 0, 0]
         inp.GetDimensions(dims)
         cells = inp.GetCellData()
         for index in range(cells.GetNumberOfArrays()):
             array = cells.GetArray(index)
+            # A numpy view of the VTK array's values, not a copy
             values = dsa.vtkDataArrayToVTKArray(array)
             # VTK orders cells with the grid's first axis (radius) fastest,
             # so in numpy's order the axes are longitude, latitude, radius
             grid = np.asarray(values).reshape(dims[2] - 1, dims[1] - 1, dims[0] - 1)
             point_values = _wrapped_cell_means(grid).astype(values.dtype)
+            # deep=1 copies the values, so the new VTK array owns its memory
+            # and does not rely on point_values staying alive
             point_array = numpy_to_vtk(point_values.ravel(), deep=1)
             point_array.SetName(array.GetName())
             out.GetPointData().AddArray(point_array)
